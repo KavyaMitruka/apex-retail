@@ -1,0 +1,53 @@
+# Zone polygon definitions derived from `Store 1 - layout.png`.
+# Coordinates are normalised [0,1] in image space per camera. Phase 4 will
+# resolve a point-in-polygon hit-test via shapely for every track centroid.
+#
+# Schema:
+#   <store_id>:
+#     <camera_id>:
+#       - id: ZONE_NAME            # zone_id emitted in events
+#         sku_zone: SKU_GROUP      # optional sub-zone label
+#         polygon: [[x,y], ...]    # >=3 points, normalised
+
+STORE_BLR_001:
+  CAM_ENTRY_01:
+    - id: ENTRY
+      polygon: [[0.05, 0.60], [0.95, 0.60], [0.95, 1.00], [0.05, 1.00]]
+  CAM_ZONE_01:
+    - id: SKINCARE
+      sku_zone: MOISTURISER
+      polygon: [[0.10, 0.20], [0.55, 0.20], [0.55, 0.85], [0.10, 0.85]]
+    - id: MAKEUP
+      sku_zone: LIPSTICK
+      polygon: [[0.55, 0.20], [0.95, 0.20], [0.95, 0.85], [0.55, 0.85]]
+  CAM_BILLING_01:
+    - id: BILLING
+      polygon: [[0.20, 0.40], [0.80, 0.40], [0.80, 0.95], [0.20, 0.95]]
+
+# ---------------------------------------------------------------------------
+# STORE_BLR_002 — polygons traced (roughly) from Store 1 - layout.png.
+# Camera IDs follow the discovery convention: CAM_<ROLE>_<FILENAME_SLUG>.
+# These are deliberately generous rectangles covering the foot-print of each
+# fixture; refine by tracing the floor plan in a dedicated tool.
+# ---------------------------------------------------------------------------
+STORE_BLR_002:
+  CAM_ZONE_CAM_1_ZONE:
+    - id: SKINCARE
+      sku_zone: MOISTURISER
+      polygon: [[0.05, 0.10], [0.50, 0.10], [0.50, 0.80], [0.05, 0.80]]
+    - id: MAKEUP
+      sku_zone: LIPSTICK
+      polygon: [[0.50, 0.10], [0.95, 0.10], [0.95, 0.80], [0.50, 0.80]]
+  CAM_ZONE_CAM_2_ZONE:
+    - id: FRAGRANCE
+      sku_zone: PERFUME
+      polygon: [[0.05, 0.10], [0.50, 0.10], [0.50, 0.80], [0.05, 0.80]]
+    - id: HAIRCARE
+      sku_zone: SHAMPOO
+      polygon: [[0.50, 0.10], [0.95, 0.10], [0.95, 0.80], [0.50, 0.80]]
+  CAM_ENTRY_CAM_3_ENTRY:
+    - id: ENTRY
+      polygon: [[0.05, 0.55], [0.95, 0.55], [0.95, 1.00], [0.05, 1.00]]
+  CAM_BILLING_CAM_5_BILLING:
+    - id: BILLING
+      polygon: [[0.10, 0.30], [0.90, 0.30], [0.90, 0.95], [0.10, 0.95]]

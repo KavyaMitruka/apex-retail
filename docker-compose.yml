@@ -1,0 +1,112 @@
+# =============================================================================
+# Apex Retail — Store Intelligence API
+# Single-command bring-up:  `docker compose up --build`
+# =============================================================================
+# Services:
+#   db        : PostgreSQL 16 (event store + analytics)
+#   api       : FastAPI app exposing /events/ingest + analytics endpoints
+#   pipeline  : Offline CV worker (YOLOv8 + ByteTrack + OSNet) that reads
+#               the mounted CCTV mp4 files and POSTs JSON events to `api`.
+#   dashboard : Streamlit UI that consumes the API.
+# =============================================================================
+
+name: store-intel
+
+services:
+  # ---------------------------------------------------------------------------
+  # PostgreSQL — event store. We pre-create the DB and load init_db.sql which
+  # adds extensions (pg_trgm for fuzzy zone search) and helpful indexes.
+  # ---------------------------------------------------------------------------
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-storeintel}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-storeintel}
+      POSTGRES_DB: ${POSTGRES_DB:-storeintel}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/init_db.sql:/docker-entrypoint-initdb.d/00_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-storeintel} -d ${POSTGRES_DB:-storeintel}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ---------------------------------------------------------------------------
+  # FastAPI backend
+  # ---------------------------------------------------------------------------
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-storeintel}:${POSTGRES_PASSWORD:-storeintel}@db:5432/${POSTGRES_DB:-storeintel}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # Edge-case knobs surfaced as env so ops can tune without redeploy:
+      POS_CORRELATION_WINDOW_SEC: "300"   # 5-min window for converted visitor
+      STALE_FEED_THRESHOLD_SEC: "600"     # /health STALE_FEED if >10 min lag
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ---------------------------------------------------------------------------
+  # CV pipeline worker
+  # Mounts the raw `Store 1` / `Store 2` directories read-only. The container
+  # processes mp4 files in parallel (multiprocessing) and batches events to
+  # POST /events/ingest. For GPU, switch base image in pipeline.Dockerfile.
+  # ---------------------------------------------------------------------------
+  pipeline:
+    build:
+      context: .
+      dockerfile: docker/pipeline.Dockerfile
+    restart: "no"   # one-shot batch job; flip to unless-stopped for streaming
+    depends_on:
+      api:
+        condition: service_healthy
+    command: ["python", "-m", "pipeline.main", "--stores", "/data/Store 1", "--store-id", "ST1008", "--realtime", "--stride", "5", "--no-reid", "--api", "http://api:8000"]
+    environment:
+      API_BASE_URL: http://api:8000
+      INGEST_BATCH_SIZE: "500"            # matches API contract (max 500)
+      NUM_WORKERS: "4"                    # one process per camera by default
+      YOLO_WEIGHTS: yolov8n.pt            # swap for yolov8s/m for accuracy
+      REID_BACKBONE: osnet_x0_25          # lightweight OSNet for speed
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - "./Store 1:/data/Store 1:ro"
+      - "./Store 2:/data/Store 2:ro"
+      - "./POS - sample transactionsb1e826f.csv:/data/pos.csv:ro"
+      - "./sample_eventsbe42122.jsonl:/data/sample_events.jsonl:ro"
+      - modelcache:/root/.cache            # cache YOLO/OSNet weights
+
+  # ---------------------------------------------------------------------------
+  # Streamlit dashboard (read-only consumer of the API)
+  # ---------------------------------------------------------------------------
+  dashboard:
+    build:
+      context: .
+      dockerfile: docker/dashboard.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      API_BASE_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    volumes:
+      - "./Store 1:/data/Store 1:ro"
+
+volumes:
+  pgdata:
+  modelcache:
